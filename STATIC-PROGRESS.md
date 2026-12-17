@@ -1,0 +1,6 @@
+# Static site and progress API
+- Keep the existing Render Static Site and address. The static build stays `npm run build` with output `out`.
+- For a static frontend build, set `NEXT_PUBLIC_KINGSTARS_API_ORIGIN=https://kids-stars-clerk.onrender.com` and the publishable key for the same Clerk instance as the backend. Do not copy the backend Clerk or MongoDB secrets into the static service.
+- On the server only, set `KINGSTARS_STATIC_FRONTEND_ORIGIN=https://kids-stars.onrender.com` and retain the separate `kingstars` MongoDB credentials. Only the two authenticated profile/progress endpoints opt into cross-origin requests from the existing static address. The static frontend continues its local-browser progress storage.
+- Verification: a signed-in synthetic profile must save progress, reload and see it, then sign in in another browser and see the same saved result. Anonymous profile requests must return 401; preflight from any other origin must return 403. Do not redirect the old site or use real child records for testing. The in-browser Clerk project must be production-ready before letting actual families sign up.
+- This change does not proxy Anima, migrate historical accounts or import legacy progress from other account IDs.

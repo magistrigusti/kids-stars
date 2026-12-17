@@ -1,6 +1,7 @@
 'use client';
 
-import { useUser } from '@clerk/nextjs';
+import { useAuth, useUser } from '@clerk/nextjs';
+import { trainingApiFetch } from '@/lib/network/trainingApiClient';
 import { useCallback, useEffect, useState } from 'react';
 import {
   mergeTrainingProgress,
@@ -94,8 +95,9 @@ function readProgress(storageKey: string): TrainingProgress {
   }
 }
 
-function saveRemoteProgress(progress: TrainingProgress, method: 'PUT' | 'POST' = 'PUT') {
-  return fetch('/api/network/progress', {
+function saveRemoteProgress(progress: TrainingProgress, getToken: () => Promise<string | null>, signal: AbortSignal, method: 'PUT' | 'POST' = 'PUT') {
+  return trainingApiFetch('/api/network/progress', getToken, {
+    signal,
     method,
     keepalive: true,
     headers: {
@@ -107,6 +109,8 @@ function saveRemoteProgress(progress: TrainingProgress, method: 'PUT' | 'POST' =
 
 export function useTrainingProgress() {
   const { isLoaded, isSignedIn, user } = useUser();
+  const { getToken } = useAuth();
+  const [remoteOwner, setRemoteOwner] = useState<string | null>(null);
   const [progress, setProgress] = useState<TrainingProgress>(EMPTY_PROGRESS);
   const [progressStorageKey, setProgressStorageKey] = useState<string | null>(null);
   const [remoteReady, setRemoteReady] = useState(false);
@@ -139,11 +143,12 @@ export function useTrainingProgress() {
     setProgressStorageKey(localStorageKey);
     setNetworkSignedIn(false);
     setRemoteReady(false);
+    setRemoteOwner(null);
     setRemoteProgressLoaded(false);
 
     async function loadRemoteProgress() {
       try {
-        const profileResponse = await fetch('/api/network/profile', {
+        const profileResponse = await trainingApiFetch('/api/network/profile', getToken, {
           cache: 'no-store',
           signal: controller.signal,
         });
@@ -158,7 +163,7 @@ export function useTrainingProgress() {
         const profileData = await profileResponse.json() as NetworkProfileResponse;
         const accountId = getProfileAccountId(profileData.profile);
 
-        if (!accountId) {
+        if (!accountId || cancelled) {
           if (!cancelled) {
             setRemoteProgressLoaded(true);
           }
@@ -175,11 +180,12 @@ export function useTrainingProgress() {
         setProgress(prev => mergeTrainingProgress(prev, accountProgress));
         setNetworkSignedIn(true);
 
-        const response = await fetch('/api/network/progress', {
+        const response = await trainingApiFetch('/api/network/progress', getToken, {
           cache: 'no-store',
           signal: controller.signal,
         });
 
+        if (cancelled) return;
         if (!response.ok) {
           setProgress(prev => mergeTrainingProgress(prev, accountProgress));
           setRemoteProgressLoaded(true);
@@ -189,7 +195,8 @@ export function useTrainingProgress() {
         const data = await response.json();
         const remoteProgress = sanitizeTrainingProgress(data.progress);
 
-        if (!cancelled) {
+        if (!cancelled && user?.id) {
+          setRemoteOwner(user.id);
           setProgress(prev => mergeTrainingProgress(
             mergeTrainingProgress(prev, accountProgress),
             remoteProgress,
@@ -207,35 +214,38 @@ export function useTrainingProgress() {
       }
     }
 
-    loadRemoteProgress();
+    if (isSignedIn && user?.id) loadRemoteProgress();
 
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [isLoaded, isSignedIn, user?.id]);
+  }, [isLoaded, isSignedIn, user?.id, getToken]);
 
   useEffect(() => {
-    if (!isLoaded || !networkSignedIn || !remoteReady || !remoteProgressLoaded) {
+    if (!isLoaded || !networkSignedIn || !remoteReady || !remoteProgressLoaded || !user?.id || remoteOwner !== user.id) {
       return;
     }
 
+    const controller = new AbortController();
     const timeoutId = window.setTimeout(() => {
-      saveRemoteProgress(progress).catch(() => {});
+      saveRemoteProgress(progress, getToken, controller.signal).catch(() => {});
     }, SYNC_DELAY_MS);
 
     return () => {
+      controller.abort();
       window.clearTimeout(timeoutId);
     };
-  }, [isLoaded, networkSignedIn, progress, remoteProgressLoaded, remoteReady]);
+  }, [isLoaded, networkSignedIn, progress, remoteProgressLoaded, remoteReady, user?.id, remoteOwner, getToken]);
 
   useEffect(() => {
-    if (!isLoaded || !networkSignedIn || !remoteReady || !remoteProgressLoaded) {
+    if (!isLoaded || !networkSignedIn || !remoteReady || !remoteProgressLoaded || !user?.id || remoteOwner !== user.id) {
       return;
     }
 
+    const controller = new AbortController();
     const flushProgress = () => {
-      saveRemoteProgress(progress, 'POST').catch(() => {});
+      saveRemoteProgress(progress, getToken, controller.signal, 'POST').catch(() => {});
     };
 
     const handleVisibilityChange = () => {
@@ -248,10 +258,11 @@ export function useTrainingProgress() {
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
+      controller.abort();
       window.removeEventListener('pagehide', flushProgress);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [isLoaded, networkSignedIn, progress, remoteProgressLoaded, remoteReady]);
+  }, [isLoaded, networkSignedIn, progress, remoteProgressLoaded, remoteReady, user?.id, remoteOwner, getToken]);
 
   const addBrainSeconds = useCallback((seconds = 1, xpAmount = seconds) => {
     setProgress(prev => ({

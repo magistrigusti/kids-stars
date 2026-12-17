@@ -13,8 +13,9 @@ export default function LoginPage() {
     <main style={authPageStyle}>
       <div style={authShellStyle}>
         <SignIn
-          routing="path"
-          path="/login"
+          {...(process.env.NEXT_PUBLIC_KINGSTARS_API_ORIGIN
+            ? { routing: 'hash' as const }
+            : { routing: 'path' as const, path: '/login' })}
           signUpUrl="/register"
           forceRedirectUrl="/training/brain"
         />

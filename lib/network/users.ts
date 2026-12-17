@@ -1,4 +1,5 @@
-import { ObjectId } from 'mongodb';
+import { createHash } from 'node:crypto';
+import { MongoServerError, ObjectId } from 'mongodb';
 import { getNetworkDb } from './mongodb';
 
 const USERS_COLLECTION_NAME = 'network_users';
@@ -246,9 +247,9 @@ function getDisplayName(profile: NetworkUserProfileInput): string | null {
 async function createNetworkUser(
   input: NetworkUserSyncInput,
   now: Date,
+  userId: ObjectId,
 ): Promise<ObjectId> {
   const db = await getNetworkDb();
-  const userId = new ObjectId();
   const productState: NetworkProductState = {
     productId: input.productId,
     createdAt: now,
@@ -276,7 +277,11 @@ async function createNetworkUser(
     lastSeenAt: now,
   };
 
-  await db.collection<NetworkUserDocument>(USERS_COLLECTION_NAME).insertOne(user);
+  await db.collection<NetworkUserDocument>(USERS_COLLECTION_NAME).updateOne(
+    { _id: userId },
+    { $setOnInsert: user },
+    { upsert: true },
+  );
 
   return userId;
 }
@@ -336,7 +341,6 @@ async function upsertNetworkIdentities(
             userId,
             type: identity.type,
             normalizedValue: identity.normalizedValue,
-            productIds: [],
             createdAt: now,
           },
           $addToSet: {
@@ -470,10 +474,23 @@ export async function syncNetworkUser(
   let userId = await findExistingNetworkUserId(identities);
 
   if (!userId) {
-    userId = await createNetworkUser(input, now);
+    const clerkIdentity = identities.find((identity) => identity.type === 'clerk_user_id');
+    if (!clerkIdentity) throw new Error('Clerk identity is required');
+    // Concurrent requests for this Clerk account initialize the same profile.
+    const hex = createHash('sha256')
+      .update('kingstars-clerk-profile-v1:')
+      .update(clerkIdentity.normalizedValue)
+      .digest('hex').slice(0, 24);
+    userId = await createNetworkUser(input, now, new ObjectId(hex));
   }
 
-  await upsertNetworkIdentities(userId, input.productId, identities, now);
+  try {
+    await upsertNetworkIdentities(userId, input.productId, identities, now);
+  } catch (error) {
+    if (!(error instanceof MongoServerError) || error.code !== 11000) throw error;
+    if (!await findExistingNetworkUserId(identities)) throw error;
+  }
+  userId = (await findExistingNetworkUserId(identities)) ?? userId;
 
   const user = await touchNetworkUser(userId, input, now);
   const userIdentities = await getNetworkUserIdentities(userId);

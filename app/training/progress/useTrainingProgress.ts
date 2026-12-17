@@ -12,6 +12,7 @@ import type { TrainingProgress } from './types';
 const STORAGE_KEY = 'training-zone-progress-v1';
 const LOCAL_ACCOUNT_ID = 'local-browser';
 const SYNC_DELAY_MS = 1200;
+const RETRY_DELAY_MS = 15000;
 
 const EMPTY_PROGRESS: TrainingProgress = {
   brainSeconds: 0,
@@ -134,6 +135,7 @@ export function useTrainingProgress() {
 
     const controller = new AbortController();
     let cancelled = false;
+    let retryTimer: number | undefined;
     const localStorageKey = getLocalProgressStorageKey(
       isSignedIn ? user?.id : null,
     );
@@ -147,6 +149,8 @@ export function useTrainingProgress() {
     setRemoteProgressLoaded(false);
 
     async function loadRemoteProgress() {
+      if (cancelled) return;
+      let loaded = false;
       try {
         const profileResponse = await trainingApiFetch('/api/network/profile', getToken, {
           cache: 'no-store',
@@ -176,7 +180,6 @@ export function useTrainingProgress() {
           readProgress(userStorageKey),
         );
 
-        setProgressStorageKey(userStorageKey);
         setProgress(prev => mergeTrainingProgress(prev, accountProgress));
         setNetworkSignedIn(true);
 
@@ -196,6 +199,7 @@ export function useTrainingProgress() {
         const remoteProgress = sanitizeTrainingProgress(data.progress);
 
         if (!cancelled && user?.id) {
+          loaded = true;
           setRemoteOwner(user.id);
           setProgress(prev => mergeTrainingProgress(
             mergeTrainingProgress(prev, accountProgress),
@@ -210,6 +214,7 @@ export function useTrainingProgress() {
       } finally {
         if (!cancelled) {
           setRemoteReady(true);
+          if (!loaded) retryTimer = window.setTimeout(loadRemoteProgress, RETRY_DELAY_MS);
         }
       }
     }
@@ -218,6 +223,7 @@ export function useTrainingProgress() {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(retryTimer);
       controller.abort();
     };
   }, [isLoaded, isSignedIn, user?.id, getToken]);
@@ -228,9 +234,16 @@ export function useTrainingProgress() {
     }
 
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => {
-      saveRemoteProgress(progress, getToken, controller.signal).catch(() => {});
-    }, SYNC_DELAY_MS);
+    let timeoutId: number;
+    async function sync() {
+      try {
+        const response = await saveRemoteProgress(progress, getToken, controller.signal);
+        if (!response.ok) throw new Error('Progress was not saved');
+      } catch {
+        if (!controller.signal.aborted) timeoutId = window.setTimeout(sync, RETRY_DELAY_MS);
+      }
+    }
+    timeoutId = window.setTimeout(sync, SYNC_DELAY_MS);
 
     return () => {
       controller.abort();

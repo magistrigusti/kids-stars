@@ -14,24 +14,16 @@ function getMongoUri(): string {
   return uri;
 }
 
-function getDatabaseName(uri: string): string {
-  const explicitName = process.env.NETWORK_MONGODB_DB || process.env.MONGODB_DATABASE;
-
-  if (explicitName) {
-    return explicitName;
+function getDatabaseName() {
+  const name = process.env.NETWORK_MONGODB_DB;
+  if (name !== 'kingstars_auth_staging' && name !== 'kingstars') {
+    throw new Error('Set NETWORK_MONGODB_DB to a dedicated KingStars database');
   }
-
-  try {
-    const parsed = new URL(uri);
-    const dbName = decodeURIComponent(parsed.pathname.replace(/^\/+/, '').split('/')[0] ?? '');
-
-    return dbName || 'network';
-  } catch {
-    return 'network';
-  }
+  return name;
 }
 
 export async function getNetworkDb(): Promise<Db> {
+  const dbName = getDatabaseName();
   const uri = getMongoUri();
 
   if (!globalThis.__networkMongoClientPromise) {
@@ -41,5 +33,5 @@ export async function getNetworkDb(): Promise<Db> {
 
   const client = await globalThis.__networkMongoClientPromise;
 
-  return client.db(getDatabaseName(uri));
+  return client.db(dbName);
 }

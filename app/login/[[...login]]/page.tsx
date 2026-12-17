@@ -1,5 +1,4 @@
 import { SignIn } from '@clerk/nextjs';
-import AuthTelegramAccess from '@/app/components/AuthTelegramAccess/AuthTelegramAccess';
 
 export function generateStaticParams() {
   return [
@@ -19,7 +18,6 @@ export default function LoginPage() {
           signUpUrl="/register"
           forceRedirectUrl="/training/brain"
         />
-        <AuthTelegramAccess />
       </div>
     </main>
   );

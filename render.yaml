@@ -1,21 +1,20 @@
 services:
   - type: web
-    name: kids-stars
+    name: kids-stars-clerk
     runtime: node
-    buildCommand: npm ci && npm run build:server
+    plan: free
+    branch: release/clerk-only
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci --include=dev && npm run build:server -- --webpack
     startCommand: npm run start
     envVars:
-      - key: NODE_ENV
-        value: production
       - key: NEXT_TELEMETRY_DISABLED
-        value: "1"
+        value: '1'
       - key: NETWORK_MONGODB_DB
-        value: portal
+        value: kingstars_auth_staging
       - key: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
         sync: false
       - key: CLERK_SECRET_KEY
         sync: false
       - key: MONGODB_URL
-        sync: false
-      - key: KINGSTARS_SESSION_SECRET
         sync: false

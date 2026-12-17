@@ -1,5 +1,4 @@
 import { ObjectId } from 'mongodb';
-import type { KingStarsPortalUser } from './portalSession';
 import { getNetworkDb } from './mongodb';
 
 const USERS_COLLECTION_NAME = 'network_users';
@@ -485,31 +484,15 @@ export async function syncNetworkUser(
 export async function syncClerkNetworkUser(
   user: ClerkUserLike,
 ): Promise<NetworkUserProfile> {
-  const primaryWallet =
-    user.primaryWeb3Wallet?.web3Wallet
-    ?? user.web3Wallets.find((wallet) => Boolean(wallet.web3Wallet))?.web3Wallet
-    ?? null;
   const primaryEmail =
     user.primaryEmailAddress?.emailAddress
     ?? user.emailAddresses[0]?.emailAddress
     ?? null;
-  const provider: NetworkIdentityProvider = primaryWallet ? 'metamask' : 'clerk';
+  const provider: NetworkIdentityProvider = 'clerk';
 
   return syncNetworkUser({
     productId: KINGSTARS_PRODUCT_ID,
     identities: [
-      {
-        type: 'wallet',
-        value: primaryWallet,
-        provider: 'metamask',
-        providerUserId: user.id,
-      },
-      {
-        type: 'email',
-        value: primaryEmail,
-        provider: 'clerk',
-        providerUserId: user.id,
-      },
       {
         type: 'clerk_user_id',
         value: user.id,
@@ -530,113 +513,3 @@ export async function syncClerkNetworkUser(
   });
 }
 
-export async function syncPortalNetworkUser(
-  user: KingStarsPortalUser,
-): Promise<NetworkUserProfile> {
-  const provider: NetworkIdentityProvider =
-    user.authProvider === 'telegram' ? 'portal_telegram' : 'portal_clerk';
-  const [firstName, ...lastNameParts] = user.name.split(' ');
-  const telegramIdentity = user.authProvider === 'telegram' ? user.userId : null;
-
-  return syncNetworkUser({
-    productId: KINGSTARS_PRODUCT_ID,
-    identities: [
-      {
-        type: 'email',
-        value: user.emailAddress,
-        provider,
-        providerUserId: user.userId,
-      },
-      {
-        type: 'telegram',
-        value: telegramIdentity,
-        provider: 'telegram',
-        providerUserId: user.userId,
-      },
-      {
-        type: 'portal_user_id',
-        value: user.userId,
-        provider,
-        providerUserId: user.userId,
-      },
-    ],
-    profile: {
-      email: user.emailAddress,
-      firstName: firstName || user.name,
-      lastName: lastNameParts.join(' ') || null,
-      fullName: user.name,
-      username: user.username,
-      imageUrl: user.imageUrl,
-      provider,
-    },
-    legacyUserIds: uniqueStrings([user.userId]),
-  });
-}
-
-export async function syncTelegramNetworkUser(input: {
-  id: string;
-  username: string | null;
-  firstName: string;
-  lastName: string | null;
-  photoUrl: string | null;
-  phoneNumber?: string | null;
-}): Promise<NetworkUserProfile> {
-  const fullName =
-    [input.firstName, input.lastName].filter(Boolean).join(' ')
-    || input.username
-    || `Telegram ${input.id}`;
-
-  return syncNetworkUser({
-    productId: KINGSTARS_PRODUCT_ID,
-    identities: [
-      {
-        type: 'telegram',
-        value: input.id,
-        provider: 'telegram',
-        providerUserId: input.id,
-      },
-      {
-        type: 'phone',
-        value: input.phoneNumber,
-        provider: 'telegram',
-        providerUserId: input.id,
-      },
-    ],
-    profile: {
-      email: null,
-      firstName: input.firstName,
-      lastName: input.lastName,
-      fullName,
-      username: input.username,
-      imageUrl: input.photoUrl,
-      provider: 'telegram',
-    },
-    legacyUserIds: uniqueStrings([input.id]),
-  });
-}
-
-export async function syncKingStarsNetworkUser(input: {
-  clerkUser: ClerkUserLike | null;
-  portalUser: KingStarsPortalUser | null;
-}): Promise<NetworkUserProfile | null> {
-  if (input.clerkUser) {
-    return syncClerkNetworkUser(input.clerkUser);
-  }
-
-  if (input.portalUser) {
-    if (input.portalUser.source === 'telegram') {
-      return syncTelegramNetworkUser({
-        id: input.portalUser.userId,
-        username: input.portalUser.username,
-        firstName: input.portalUser.name.split(' ')[0] || input.portalUser.name,
-        lastName: input.portalUser.name.split(' ').slice(1).join(' ') || null,
-        photoUrl: input.portalUser.imageUrl,
-        phoneNumber: null,
-      });
-    }
-
-    return syncPortalNetworkUser(input.portalUser);
-  }
-
-  return null;
-}

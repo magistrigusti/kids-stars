@@ -11,7 +11,6 @@ import {
   AnimaCoachError,
   createAnimaCoachAnswer,
 } from '@/lib/network/animaCoach';
-import { getKingStarsPortalSession } from '@/lib/network/portalSession';
 
 export const runtime = 'nodejs';
 
@@ -90,15 +89,6 @@ export async function DELETE(request: NextRequest) {
 }
 
 async function resolveAnimaOwner(request: NextRequest): Promise<AnimaOwner> {
-  const portalUser = await getKingStarsPortalSession();
-
-  if (portalUser) {
-    return {
-      ownerId: `portal:${portalUser.userId}`,
-      sessionCookieValue: null,
-    };
-  }
-
   const { userId } = await auth();
 
   if (userId) {
